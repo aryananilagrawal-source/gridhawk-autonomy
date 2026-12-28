@@ -13,6 +13,31 @@ export function DetectionPage() {
   const [confidence, setConfidence] = useState(0.45);
   const [selected, setSelected] = useState<Defect | null>(null);
   const [uploadStatus, setUploadStatus] = useState('');
+  const [agentRes, setAgentRes] = useState<{
+    agent_recommendation: string;
+    agent_confidence: number;
+    provenance: string;
+    safety_gate_result: string;
+    final_authorized_action: string;
+  } | null>(null);
+
+  const agentMut = useMutation({
+    mutationFn: (d: Defect) =>
+      api.post<{
+        agent_recommendation: string;
+        agent_confidence: number;
+        provenance: string;
+        safety_gate_result: string;
+        final_authorized_action: string;
+      }>('/detection/ai-agent/analyze', {
+        defect_severity: d.severity,
+        detection_confidence: d.confidence,
+        battery_pct: 78,
+        obstacle_distance_m: 15,
+        localization_confidence: 0.94,
+      }),
+    onSuccess: (res) => setAgentRes(res),
+  });
 
   const uploadMut = useMutation({
     mutationFn: async ({ file, thermal }: { file: File; thermal: boolean }) => {
@@ -167,6 +192,26 @@ export function DetectionPage() {
               <div className="p-3 rounded bg-aero-surface border border-white/5 text-xs font-mono space-y-1">
                 <div>Remarks: <span className="text-aero-muted">{current.operator_remarks}</span></div>
                 <div>BBox: <span className="text-aero-accent">{JSON.stringify(current.bbox_json)}</span></div>
+              </div>
+
+              <div className="p-3 rounded bg-aero-elevated/60 border border-aero-accent/30 text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[11px] uppercase text-aero-accent">Trained AI Inspection Agent (Safety-Gated)</span>
+                  <button
+                    onClick={() => agentMut.mutate(current)}
+                    disabled={agentMut.isPending}
+                    className="px-3 py-1 rounded bg-aero-accent text-aero-bg font-semibold text-[11px]"
+                  >
+                    {agentMut.isPending ? 'Reasoning...' : 'Run AI Agent Analysis'}
+                  </button>
+                </div>
+                {agentRes && (
+                  <div className="font-mono text-[11px] space-y-1 pt-1 border-t border-white/10">
+                    <div>Recommendation: <span className="text-aero-teal">{agentRes.agent_recommendation}</span> ({(agentRes.agent_confidence * 100).toFixed(1)}%)</div>
+                    <div>Model: <span className="text-aero-muted">{agentRes.provenance}</span></div>
+                    <div>Safety Gate: <span className="text-aero-accent">{agentRes.safety_gate_result}</span> → {agentRes.final_authorized_action}</div>
+                  </div>
+                )}
               </div>
             </div>
           )}

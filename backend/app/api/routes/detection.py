@@ -9,7 +9,9 @@ from app.core.database import get_db
 from app.core.security import get_current_user, require_roles
 from app.core.storage import storage
 from app.models.entities import AIModel, Defect, DetectionImage, ModelVersion
+from pydantic import BaseModel
 from app.schemas.common import DefectOut, DefectReviewIn
+from app.services.ai_agent_service import ai_agent_service
 from app.services.detection_service import INSPECTION_CLASSES, detection_service
 
 router = APIRouter(prefix="/detection", tags=["AI Defect Detection"])
@@ -180,3 +182,31 @@ def serve_media(file_path: str):
     if not full.exists():
         raise HTTPException(status_code=404, detail="Media file not found")
     return FileResponse(full)
+
+
+class AgentAnalyzeIn(BaseModel):
+    defect_severity: str = "MAJOR"
+    detection_confidence: float = 0.85
+    battery_pct: float = 78.0
+    obstacle_distance_m: float = 15.0
+    localization_confidence: float = 0.94
+    wind_ms: float = 6.0
+    thermal_index: float = 0.45
+
+
+@router.post("/ai-agent/analyze")
+def analyze_with_ai_agent(
+    payload: AgentAnalyzeIn,
+    db: Session = Depends(get_db),
+    _user=Depends(get_current_user),
+):
+    return ai_agent_service.analyze(
+        db=db,
+        defect_severity=payload.defect_severity,
+        detection_confidence=payload.detection_confidence,
+        battery_pct=payload.battery_pct,
+        obstacle_distance_m=payload.obstacle_distance_m,
+        localization_confidence=payload.localization_confidence,
+        wind_ms=payload.wind_ms,
+        thermal_index=payload.thermal_index,
+    )

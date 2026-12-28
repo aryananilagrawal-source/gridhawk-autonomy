@@ -132,6 +132,15 @@ def test_ai_detection_upload_and_review(client: TestClient):
     assert rev.status_code == 200
     assert rev.json()["review_status"] == "CONFIRMED"
 
+    agent = client.post(
+        "/api/v1/detection/ai-agent/analyze",
+        headers=headers,
+        json={"defect_severity": "CRITICAL", "detection_confidence": 0.91, "battery_pct": 82.0, "obstacle_distance_m": 20.0, "localization_confidence": 0.95},
+    )
+    assert agent.status_code == 200
+    assert "TRAINED_PYTORCH_AGENT" in agent.json()["provenance"]
+    assert agent.json()["safety_gate_result"] == "APPROVED"
+
 
 def test_end_to_end_simulation_and_reporting(client: TestClient):
     headers = _auth_header(client)

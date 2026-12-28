@@ -1,0 +1,62 @@
+{
+  "classes": [
+    "damaged_insulator",
+    "cracked_insulator",
+    "corroded_conductor",
+    "broken_conductor",
+    "loose_damaged_hardware",
+    "tower_structural_damage",
+    "vegetation_encroachment",
+    "foreign_object_near_line",
+    "thermal_hotspot",
+    "unknown_anomaly"
+  ],
+  "splits": {
+    "train": {
+      "total": 120,
+      "per_class": {
+        "damaged_insulator": 12,
+        "cracked_insulator": 12,
+        "corroded_conductor": 12,
+        "broken_conductor": 12,
+        "loose_damaged_hardware": 12,
+        "tower_structural_damage": 12,
+        "vegetation_encroachment": 12,
+        "foreign_object_near_line": 12,
+        "thermal_hotspot": 12,
+        "unknown_anomaly": 12
+      }
+    },
+    "val": {
+      "total": 30,
+      "per_class": {
+        "damaged_insulator": 3,
+        "cracked_insulator": 3,
+        "corroded_conductor": 3,
+        "broken_conductor": 3,
+        "loose_damaged_hardware": 3,
+        "tower_structural_damage": 3,
+        "vegetation_encroachment": 3,
+        "foreign_object_near_line": 3,
+        "thermal_hotspot": 3,
+        "unknown_anomaly": 3
+      }
+    },
+    "test": {
+      "total": 20,
+      "per_class": {
+        "damaged_insulator": 2,
+        "cracked_insulator": 2,
+        "corroded_conductor": 2,
+        "broken_conductor": 2,
+        "loose_damaged_hardware": 2,
+        "tower_structural_damage": 2,
+        "vegetation_encroachment": 2,
+        "foreign_object_near_line": 2,
+        "thermal_hotspot": 2,
+        "unknown_anomaly": 2
+      }
+    }
+  },
+  "seed": 42
+}
