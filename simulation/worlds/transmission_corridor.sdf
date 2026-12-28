@@ -7,8 +7,8 @@
     </physics>
     <light type="directional" name="sun">
       <cast_shadows>true</cast_shadows>
-      <pose>0 0 100 0 0 0</pose>
-      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <pose>0 0 120 0 0 0</pose>
+      <diffuse>0.85 0.85 0.85 1</diffuse>
       <direction>-0.5 0.1 -0.9</direction>
     </light>
     <model name="ground_plane">
@@ -18,11 +18,18 @@
         <visual name="visual"><geometry><plane><normal>0 0 1</normal><size>12000 1000</size></plane></geometry></visual>
       </link>
     </model>
-    <!-- Conceptual 10km corridor towers spaced along +X -->
-    <model name="tower_alpha_01">
-      <static>true</static>
-      <pose>50 0 20 0 0 0</pose>
-      <link name="body"><visual name="v"><geometry><box><size>4 4 40</size></box></geometry></visual></link>
-    </model>
+    <!-- 10 km Corridor Lattice Towers (1 km spacing) -->
+    <model name="tower_alpha_01"><static>true</static><pose>0 0 21 0 0 0</pose><link name="b"><visual name="v"><geometry><box><size>4 4 42</size></box></geometry></visual></link></model>
+    <model name="tower_alpha_02"><static>true</static><pose>1111 0 21 0 0 0</pose><link name="b"><visual name="v"><geometry><box><size>4 4 42</size></box></geometry></visual></link></model>
+    <model name="tower_alpha_03"><static>true</static><pose>2222 0 21 0 0 0</pose><link name="b"><visual name="v"><geometry><box><size>4 4 42</size></box></geometry></visual></link></model>
+    <model name="tower_alpha_04"><static>true</static><pose>3333 0 21 0 0 0</pose><link name="b"><visual name="v"><geometry><box><size>4 4 42</size></box></geometry></visual></link></model>
+    <model name="tower_alpha_05"><static>true</static><pose>4444 0 21 0 0 0</pose><link name="b"><visual name="v"><geometry><box><size>4 4 42</size></box></geometry></visual></link></model>
+    <model name="tower_alpha_06"><static>true</static><pose>5555 0 21 0 0 0</pose><link name="b"><visual name="v"><geometry><box><size>4 4 42</size></box></geometry></visual></link></model>
+    <model name="tower_alpha_07"><static>true</static><pose>6666 0 21 0 0 0</pose><link name="b"><visual name="v"><geometry><box><size>4 4 42</size></box></geometry></visual></link></model>
+    <model name="tower_alpha_08"><static>true</static><pose>7777 0 21 0 0 0</pose><link name="b"><visual name="v"><geometry><box><size>4 4 42</size></box></geometry></visual></link></model>
+    <model name="tower_alpha_09"><static>true</static><pose>8888 0 21 0 0 0</pose><link name="b"><visual name="v"><geometry><box><size>4 4 42</size></box></geometry></visual></link></model>
+    <model name="tower_alpha_10"><static>true</static><pose>10000 0 21 0 0 0</pose><link name="b"><visual name="v"><geometry><box><size>4 4 42</size></box></geometry></visual></link></model>
+    <model name="substation_alpha_north"><static>true</static><pose>10150 25 6 0 0 0</pose><link name="b"><visual name="v"><geometry><box><size>40 30 12</size></box></geometry></visual></link></model>
+    <model name="vegetation_obstacle_01"><static>true</static><pose>4800 8 15 0 0 0</pose><link name="b"><visual name="v"><geometry><cylinder><radius>6</radius><length>30</length></cylinder></geometry></visual></link></model>
   </world>
 </sdf>
