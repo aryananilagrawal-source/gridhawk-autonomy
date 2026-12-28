@@ -148,13 +148,31 @@ def compare_images(payload: CompareIn, db: Session = Depends(get_db), _user=Depe
         raise HTTPException(status_code=400, detail="Unable to load stored images for comparison")
 
     c_resized = cv2.resize(c_img, (p_img.shape[1], p_img.shape[0]))
-    diff = cv2.absdiff(p_img, c_resized)
+    # ORB feature-based homography alignment to compensate for UAV camera viewpoint shifts
+    orb = cv2.ORB_create(500)
+    kp1, des1 = orb.detectAndCompute(cv2.cvtColor(p_img, cv2.COLOR_BGR2GRAY), None)
+    kp2, des2 = orb.detectAndCompute(cv2.cvtColor(c_resized, cv2.COLOR_BGR2GRAY), None)
+    aligned_method = "APPROXIMATE_RESIZE"
+    c_aligned = c_resized
+
+    if des1 is not None and des2 is not None and len(kp1) >= 8 and len(kp2) >= 8:
+        matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+        matches = sorted(matcher.match(des1, des2), key=lambda m: m.distance)
+        if len(matches) >= 8:
+            src_pts = np.float32([kp2[m.trainIdx].pt for m in matches[:40]]).reshape(-1, 1, 2)
+            dst_pts = np.float32([kp1[m.queryIdx].pt for m in matches[:40]]).reshape(-1, 1, 2)
+            H, _ = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 5.0)
+            if H is not None:
+                c_aligned = cv2.warpPerspective(c_resized, H, (p_img.shape[1], p_img.shape[0]))
+                aligned_method = "ORB_HOMOGRAPHY_ALIGNED"
+
+    diff = cv2.absdiff(p_img, c_aligned)
     gray_diff = cv2.cvtColor(diff, cv2.COLOR_BGR2GRAY)
     mean_diff = float(np.mean(gray_diff))
     similarity_score = round(max(0.0, 1.0 - mean_diff / 255.0), 3)
 
     heatmap = cv2.applyColorMap(cv2.normalize(gray_diff, None, 0, 255, cv2.NORM_MINMAX), cv2.COLORMAP_INFERNO)
-    overlay = cv2.addWeighted(c_resized, 0.65, heatmap, 0.35, 0)
+    overlay = cv2.addWeighted(c_aligned, 0.65, heatmap, 0.35, 0)
     _, buf = cv2.imencode(".jpg", overlay)
     diff_rel = storage.save_bytes("annotated", f"diff_{prev.id[:6]}_{curr.id[:6]}.jpg", buf.tobytes())
 
@@ -162,7 +180,12 @@ def compare_images(payload: CompareIn, db: Session = Depends(get_db), _user=Depe
     curr_defects = db.query(Defect).filter(Defect.detection_image_id == curr.id).all()
 
     return {
-        "comparison_note": "Approximate pixel-level difference (unregistered camera viewpoints; not verified structural deterioration).",
+        "alignment_method": aligned_method,
+        "comparison_note": (
+            "ORB homography-aligned comparison."
+            if aligned_method == "ORB_HOMOGRAPHY_ALIGNED"
+            else "Approximate pixel-level difference (insufficient keypoints for homography registration)."
+        ),
         "similarity_score": similarity_score,
         "previous_url": f"/api/v1/detection/media/{prev.storage_path}",
         "current_url": f"/api/v1/detection/media/{curr.storage_path}",

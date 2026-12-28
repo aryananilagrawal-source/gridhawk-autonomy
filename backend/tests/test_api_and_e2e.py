@@ -168,3 +168,14 @@ def test_end_to_end_simulation_and_reporting(client: TestClient):
         dl = client.get(f"/api/v1/reports/{rep.json()['id']}/download")
         assert dl.status_code == 200
         assert len(dl.content) > 50
+
+    # Change detection comparison (ORB homography / fallback)
+    imgs = client.get("/api/v1/change-detection/comparisons", headers=headers).json()["images"]
+    assert len(imgs) >= 2
+    cmp_res = client.post(
+        "/api/v1/change-detection/compare",
+        headers=headers,
+        json={"previous_image_id": imgs[0]["id"], "current_image_id": imgs[1]["id"]},
+    )
+    assert cmp_res.status_code == 200
+    assert cmp_res.json()["alignment_method"] in ("ORB_HOMOGRAPHY_ALIGNED", "APPROXIMATE_RESIZE")
