@@ -29,6 +29,7 @@ class DetectionService:
 
     def __init__(self) -> None:
         self._yolo_model = None
+        self._onnx_net = None
         self._model_loaded = False
         self._load_attempted = False
 
@@ -37,14 +38,23 @@ class DetectionService:
             return self._model_loaded
         self._load_attempted = True
         weights = Path(settings.YOLO_MODEL_PATH)
+        onnx_path = weights.with_suffix(".onnx")
         if weights.exists() and weights.suffix == ".pt":
             try:
                 from ultralytics import YOLO
 
                 self._yolo_model = YOLO(str(weights))
                 self._model_loaded = True
+                return True
             except Exception:
-                self._model_loaded = False
+                pass
+        if onnx_path.exists():
+            try:
+                self._onnx_net = cv2.dnn.readNetFromONNX(str(onnx_path))
+                self._model_loaded = True
+                return True
+            except Exception:
+                pass
         return self._model_loaded
 
     def _infer_image_array(
@@ -53,22 +63,55 @@ class DetectionService:
         t0 = time.perf_counter()
         h, w = img.shape[:2]
 
-        if not is_thermal and self._try_load_yolo() and self._yolo_model is not None:
-            results = self._yolo_model.predict(img, conf=confidence_threshold, verbose=False)
-            detections: list[dict[str, Any]] = []
-            for r in results:
-                for box in r.boxes:
-                    cls_idx = int(box.cls[0])
-                    label = INSPECTION_CLASSES[cls_idx] if cls_idx < len(INSPECTION_CLASSES) else "unknown_anomaly"
-                    conf = float(box.conf[0])
-                    x1, y1, x2, y2 = [round(float(v), 1) for v in box.xyxy[0].tolist()]
-                    detections.append({
-                        "class_label": label,
-                        "confidence": round(conf, 3),
-                        "bbox": [x1, y1, x2, y2],
-                        "severity": "CRITICAL" if conf > 0.85 else ("MAJOR" if conf > 0.65 else "MINOR"),
-                    })
-            return detections, "MODEL_INFERENCE", round((time.perf_counter() - t0) * 1000, 2)
+        if not is_thermal and self._try_load_yolo():
+            if self._yolo_model is not None:
+                results = self._yolo_model.predict(img, conf=confidence_threshold, verbose=False)
+                detections: list[dict[str, Any]] = []
+                for r in results:
+                    for box in r.boxes:
+                        cls_idx = int(box.cls[0])
+                        label = INSPECTION_CLASSES[cls_idx] if cls_idx < len(INSPECTION_CLASSES) else "unknown_anomaly"
+                        conf = float(box.conf[0])
+                        x1, y1, x2, y2 = [round(float(v), 1) for v in box.xyxy[0].tolist()]
+                        detections.append({
+                            "class_label": label,
+                            "confidence": round(conf, 3),
+                            "bbox": [x1, y1, x2, y2],
+                            "severity": "CRITICAL" if conf > 0.85 else ("MAJOR" if conf > 0.65 else "MINOR"),
+                        })
+                return detections, "MODEL_INFERENCE", round((time.perf_counter() - t0) * 1000, 2)
+
+            if self._onnx_net is not None:
+                blob = cv2.dnn.blobFromImage(img, 1 / 255.0, (320, 320), swapRB=True, crop=False)
+                self._onnx_net.setInput(blob)
+                out = self._onnx_net.forward()[0]  # shape (14, 2100)
+                preds = out.T  # (2100, 14)
+                boxes_raw, scores_raw, cls_ids = [], [], []
+                sx, sy = w / 320.0, h / 320.0
+                for row in preds:
+                    cls_scores = row[4:]
+                    cls_id = int(np.argmax(cls_scores))
+                    score = float(cls_scores[cls_id])
+                    if score >= confidence_threshold:
+                        cx, cy, bw, bh = row[0] * sx, row[1] * sy, row[2] * sx, row[3] * sy
+                        boxes_raw.append([int(cx - bw / 2), int(cy - bh / 2), int(bw), int(bh)])
+                        scores_raw.append(score)
+                        cls_ids.append(cls_id)
+                detections = []
+                if boxes_raw:
+                    idxs = cv2.dnn.NMSBoxes(boxes_raw, scores_raw, confidence_threshold, 0.45)
+                    for i in np.array(idxs).flatten():
+                        bx, by, bw, bh = boxes_raw[i]
+                        conf = scores_raw[i]
+                        cid = cls_ids[i]
+                        label = INSPECTION_CLASSES[cid] if cid < len(INSPECTION_CLASSES) else "unknown_anomaly"
+                        detections.append({
+                            "class_label": label,
+                            "confidence": round(conf, 3),
+                            "bbox": [float(max(0, bx)), float(max(0, by)), float(min(w, bx + bw)), float(min(h, by + bh))],
+                            "severity": "CRITICAL" if conf > 0.85 else ("MAJOR" if conf > 0.65 else "MINOR"),
+                        })
+                return detections, "MODEL_INFERENCE", round((time.perf_counter() - t0) * 1000, 2)
 
         # Thermal intensity hotspot analysis (explicitly uncalibrated without radiometric metadata)
         if is_thermal:

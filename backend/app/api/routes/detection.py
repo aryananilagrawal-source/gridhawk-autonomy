@@ -147,6 +147,12 @@ def review_defect(
 
 @router.get("/models")
 def list_models(db: Session = Depends(get_db), _user=Depends(get_current_user)):
+    import json
+    from pathlib import Path
+
+    metrics_file = Path("../ai-engine/models/weights/powerline_metrics.json")
+    live_metrics = json.loads(metrics_file.read_text()) if metrics_file.exists() else None
+
     models = db.query(AIModel).all()
     versions = db.query(ModelVersion).all()
     return {
@@ -163,8 +169,8 @@ def list_models(db: Session = Depends(get_db), _user=Depends(get_current_user)):
                         "id": v.id,
                         "version": v.version,
                         "format": v.format,
-                        "status": v.status,
-                        "metrics_json": v.metrics_json,
+                        "status": "ONNX_ACTIVE" if Path("../ai-engine/models/weights/powerline_yolov8n.onnx").exists() else v.status,
+                        "metrics_json": live_metrics or v.metrics_json,
                         "weights_path": v.weights_path,
                     }
                     for v in versions

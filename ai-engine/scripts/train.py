@@ -16,9 +16,15 @@ def main() -> None:
         raise FileNotFoundError(f"Dataset config not found: {data_path}")
 
     from ultralytics import YOLO
+    import yaml
+
+    cfg = yaml.safe_load(data_path.read_text())
+    cfg["path"] = str(data_path.parent.resolve())
+    resolved_yaml = data_path.parent / "data_resolved.yaml"
+    resolved_yaml.write_text(yaml.safe_dump(cfg, sort_keys=False))
 
     model = YOLO(args.model)
-    model.train(data=str(data_path), epochs=args.epochs, imgsz=args.imgsz, project="runs", name="powerline")
+    model.train(data=str(resolved_yaml), epochs=args.epochs, imgsz=args.imgsz, project="runs", name="powerline", exist_ok=True)
 
 
 if __name__ == "__main__":

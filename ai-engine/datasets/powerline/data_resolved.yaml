@@ -1,0 +1,16 @@
+path: C:\Users\Hardik Agrawal\Desktop\AI_auto\gridhawk-autonomy\ai-engine\datasets\powerline
+train: images/train
+val: images/val
+test: images/test
+nc: 10
+names:
+  0: damaged_insulator
+  1: cracked_insulator
+  2: corroded_conductor
+  3: broken_conductor
+  4: loose_damaged_hardware
+  5: tower_structural_damage
+  6: vegetation_encroachment
+  7: foreign_object_near_line
+  8: thermal_hotspot
+  9: unknown_anomaly

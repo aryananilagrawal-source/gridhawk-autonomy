@@ -14,9 +14,16 @@ def main() -> None:
         raise FileNotFoundError(f"Weights not found: {args.weights}")
 
     from ultralytics import YOLO
+    import yaml
+
+    data_path = Path(args.data)
+    cfg = yaml.safe_load(data_path.read_text())
+    cfg["path"] = str(data_path.parent.resolve())
+    resolved_yaml = data_path.parent / "data_resolved.yaml"
+    resolved_yaml.write_text(yaml.safe_dump(cfg, sort_keys=False))
 
     model = YOLO(args.weights)
-    metrics = model.val(data=args.data)
+    metrics = model.val(data=str(resolved_yaml))
     summary = {
         "precision": float(metrics.box.mp),
         "recall": float(metrics.box.mr),
