@@ -218,3 +218,14 @@ def test_end_to_end_simulation_and_reporting(client: TestClient):
     )
     assert cmp_res.status_code == 200
     assert cmp_res.json()["alignment_method"] in ("ORB_HOMOGRAPHY_ALIGNED", "APPROXIMATE_RESIZE")
+
+    # Spatial proximity asset matching
+    from app.core.database import SessionLocal
+    from app.services.asset_service import asset_service
+    db = SessionLocal()
+    try:
+        nearest = asset_service.find_nearest_asset(db, 37.4219, -122.0840)
+        assert nearest is not None
+        assert nearest.asset_code == "TWR-ALPHA-01"
+    finally:
+        db.close()
