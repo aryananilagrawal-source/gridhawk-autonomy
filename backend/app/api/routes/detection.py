@@ -95,7 +95,14 @@ async def upload_and_detect_video(
             frames_processed += 1
         frame_idx += 1
     cap.release()
-    return {"video_path": rel, "frames_processed": frames_processed, "defects": all_defects}
+    tracked_defects = detection_service.deduplicate_video_tracks(all_defects)
+    return {
+        "video_path": rel,
+        "frames_processed": frames_processed,
+        "raw_detections": len(all_defects),
+        "tracked_unique_defects": len(tracked_defects),
+        "defects": tracked_defects,
+    }
 
 
 @router.get("/results")

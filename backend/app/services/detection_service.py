@@ -27,6 +27,32 @@ INSPECTION_CLASSES = [
 class DetectionService:
     """Computer vision defect detection pipeline with YOLO .pt/ONNX support and honest demo fallback."""
 
+    @staticmethod
+    def compute_iou(box_a: list[float], box_b: list[float]) -> float:
+        x1 = max(box_a[0], box_b[0])
+        y1 = max(box_a[1], box_b[1])
+        x2 = min(box_a[2], box_b[2])
+        y2 = min(box_a[3], box_b[3])
+        inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+        if inter <= 0.0:
+            return 0.0
+        area_a = max(1e-6, (box_a[2] - box_a[0]) * (box_a[3] - box_a[1]))
+        area_b = max(1e-6, (box_b[2] - box_b[0]) * (box_b[3] - box_b[1]))
+        return inter / (area_a + area_b - inter)
+
+    def deduplicate_video_tracks(self, detections: list[dict[str, Any]], iou_threshold: float = 0.45) -> list[dict[str, Any]]:
+        """Keep unique tracked defects across video frames using class-matched IoU suppression."""
+        tracked: list[dict[str, Any]] = []
+        for det in detections:
+            matched = False
+            for existing in tracked:
+                if existing["class_label"] == det["class_label"] and self.compute_iou(existing["bbox_json"], det["bbox_json"]) >= iou_threshold:
+                    matched = True
+                    break
+            if not matched:
+                tracked.append(det)
+        return tracked
+
     def __init__(self) -> None:
         self._yolo_model = None
         self._onnx_net = None

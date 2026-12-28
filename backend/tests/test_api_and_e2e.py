@@ -166,6 +166,16 @@ def test_ai_detection_upload_and_review(client: TestClient):
     assert "TRAINED_PYTORCH_AGENT" in agent.json()["provenance"]
     assert agent.json()["safety_gate_result"] == "APPROVED"
 
+    # Multi-frame IoU deduplication check
+    from app.services.detection_service import detection_service
+    dups = [
+        {"class_label": "damaged_insulator", "bbox_json": [10.0, 10.0, 100.0, 100.0]},
+        {"class_label": "damaged_insulator", "bbox_json": [14.0, 12.0, 102.0, 98.0]},
+        {"class_label": "thermal_hotspot", "bbox_json": [200.0, 200.0, 260.0, 260.0]},
+    ]
+    tracked = detection_service.deduplicate_video_tracks(dups)
+    assert len(tracked) == 2
+
 
 def test_end_to_end_simulation_and_reporting(client: TestClient):
     headers = _auth_header(client)
