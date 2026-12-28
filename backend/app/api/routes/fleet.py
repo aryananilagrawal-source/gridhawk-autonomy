@@ -3,7 +3,8 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import get_current_user, require_roles
-from app.models.entities import TelemetryRecord, UAV
+from pydantic import BaseModel
+from app.models.entities import MaintenanceRecord, TelemetryRecord, UAV
 from app.schemas.common import UAVCreate, UAVOut, UAVUpdate
 
 router = APIRouter(tags=["Fleet & Telemetry"])
@@ -92,3 +93,46 @@ def get_telemetry_history(uav_id: str, limit: int = 50, db: Session = Depends(ge
         .limit(limit)
         .all()
     )
+
+
+class MaintenanceIn(BaseModel):
+    record_type: str
+    description: str
+    performed_by: str = "Field Engineering Team"
+    clear_maintenance_lock: bool = False
+
+
+@router.get("/fleet/{uav_id}/maintenance")
+def list_uav_maintenance(uav_id: str, db: Session = Depends(get_db), _user=Depends(get_current_user)):
+    return (
+        db.query(MaintenanceRecord)
+        .filter(MaintenanceRecord.uav_id == uav_id)
+        .order_by(MaintenanceRecord.performed_at.desc())
+        .all()
+    )
+
+
+@router.post("/fleet/{uav_id}/maintenance", status_code=201)
+def log_uav_maintenance(
+    uav_id: str,
+    payload: MaintenanceIn,
+    db: Session = Depends(get_db),
+    _user=Depends(require_roles("ADMIN", "OPERATOR")),
+):
+    uav = db.query(UAV).filter(UAV.id == uav_id).first()
+    if not uav:
+        raise HTTPException(status_code=404, detail="UAV not found")
+    rec = MaintenanceRecord(
+        uav_id=uav_id,
+        record_type=payload.record_type,
+        description=payload.description,
+        performed_by=payload.performed_by,
+        status="COMPLETED",
+    )
+    db.add(rec)
+    if payload.clear_maintenance_lock and uav.status == "MAINTENANCE":
+        uav.status = "AVAILABLE"
+        uav.flight_mode = "STANDBY"
+    db.commit()
+    db.refresh(rec)
+    return rec

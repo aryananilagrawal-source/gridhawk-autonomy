@@ -249,3 +249,18 @@ def test_end_to_end_simulation_and_reporting(client: TestClient):
     audits = client.get("/api/v1/safety/audit-logs", headers=headers)
     assert audits.status_code == 200
     assert len(audits.json()) >= 1
+
+    # Async report job queue + UAV maintenance record
+    job = client.post("/api/v1/reports/generate-async", headers=headers, json={"mission_id": demo_mission["id"], "format": "CSV"})
+    assert job.status_code == 202
+    job_status = client.get(f"/api/v1/reports/jobs/{job.json()['job_id']}", headers=headers)
+    assert job_status.status_code == 200
+    assert job_status.json()["status"] in ("QUEUED", "RUNNING", "COMPLETED")
+
+    fleet = client.get("/api/v1/fleet", headers=headers).json()
+    m_rec = client.post(
+        f"/api/v1/fleet/{fleet[0]['id']}/maintenance",
+        headers=headers,
+        json={"record_type": "PREFLIGHT_IMU_CAL", "description": "Calibrated IMU bias in test"},
+    )
+    assert m_rec.status_code == 201
