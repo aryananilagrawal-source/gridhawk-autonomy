@@ -163,9 +163,22 @@ class NavigationService:
         )
         db.add(nav_evt)
         db.commit()
+
+        # 3D altitude-aware trajectory [lat, lon, alt_m] climbing over obstacle clearance envelopes
+        base_alt = 50.0
+        path_3d: list[list[float]] = []
+        for lat, lon in path:
+            alt = base_alt
+            for obs in req.obstacles:
+                d_deg = math.hypot(lat - float(obs.get("lat", 0)), lon - float(obs.get("lon", 0)))
+                if d_deg < 0.003:
+                    alt = min(115.0, max(alt, base_alt + req.clearance_m + 6.0))
+            path_3d.append([lat, lon, round(alt, 1)])
+
         return {
             "planner": req.planner.upper(),
             "path": path,
+            "path_3d": path_3d,
             "safety": safety_res.model_dump(),
             "localization": self.get_state(),
         }

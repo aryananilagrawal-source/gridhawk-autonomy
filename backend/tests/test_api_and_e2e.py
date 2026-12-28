@@ -131,6 +131,8 @@ def test_safety_engine_and_navigation(client: TestClient):
     )
     assert nav_res.status_code == 200
     assert len(nav_res.json()["path"]) >= 3
+    assert len(nav_res.json()["path_3d"]) == len(nav_res.json()["path"])
+    assert len(nav_res.json()["path_3d"][0]) == 3
     assert nav_res.json()["safety"]["validation_result"] == "APPROVED"
 
 
