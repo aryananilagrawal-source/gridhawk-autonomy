@@ -6,6 +6,7 @@ from app.api.routes import assets, auth, autonomy, dashboard, detection, fleet, 
 from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.logging import logger
+from app.core.middleware import SecurityAndRateLimitMiddleware
 from app.core.seed import seed_database
 from app.services.ws_manager import ws_manager
 
@@ -36,6 +37,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(SecurityAndRateLimitMiddleware, requests_per_minute=300)
 
 API_PREFIX = "/api/v1"
 app.include_router(auth.router, prefix=API_PREFIX)

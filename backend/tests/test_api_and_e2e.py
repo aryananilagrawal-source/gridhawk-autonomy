@@ -20,7 +20,10 @@ def _auth_header(client: TestClient, email: str = "operator@aerogrid.io", passwo
 
 
 def test_health_and_auth_required(client: TestClient):
-    assert client.get("/health").status_code == 200
+    h = client.get("/health")
+    assert h.status_code == 200
+    assert h.headers.get("X-Content-Type-Options") == "nosniff"
+    assert "X-RateLimit-Limit" in h.headers
     assert client.get("/api/v1/dashboard/overview").status_code == 401
 
 
