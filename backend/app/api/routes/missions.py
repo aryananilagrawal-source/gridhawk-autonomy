@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import get_current_user, require_roles
-from app.models.entities import Corridor, Mission, MissionEvent, MissionWaypoint
+from app.models.entities import Asset, Corridor, Mission, MissionEvent, MissionWaypoint, UAV
 from app.schemas.common import MissionCreate, MissionOut, MissionUpdate
 from app.services.safety_service import safety_service
 from app.simulation.adapters.mock_adapter import mock_simulator
@@ -142,3 +142,57 @@ async def abort_mission(mission_id: str, db: Session = Depends(get_db), _user=De
     db.commit()
     await mock_simulator.reset()
     return {"status": "ABORTED", "mission_id": mission_id}
+
+
+@router.post("/missions/auto-schedule", response_model=MissionOut, status_code=201)
+def auto_schedule_critical_inspection(
+    db: Session = Depends(get_db),
+    _user=Depends(require_roles("ADMIN", "OPERATOR")),
+):
+    """Automatically schedule a prioritized inspection mission over CRITICAL/MAJOR_DEFECT assets."""
+    targets = (
+        db.query(Asset)
+        .filter(Asset.health_status.in_(["CRITICAL", "MAJOR_DEFECT"]))
+        .order_by(Asset.health_score.asc())
+        .all()
+    )
+    if len(targets) < 2:
+        targets = db.query(Asset).order_by(Asset.health_score.asc()).limit(3).all()
+    if len(targets) < 2:
+        raise HTTPException(status_code=400, detail="Not enough assets to schedule an inspection route")
+
+    uav = db.query(UAV).filter(UAV.status == "AVAILABLE").order_by(UAV.battery_pct.desc()).first()
+    if not uav:
+        raise HTTPException(status_code=409, detail="No AVAILABLE UAV in fleet for auto-scheduling")
+
+    corridor = db.query(Corridor).first()
+    mission = Mission(
+        name=f"Auto-Scheduled Critical Asset Follow-Up ({len(targets)} Assets)",
+        description="Automatically generated from deteriorating Digital Twin asset health scores.",
+        uav_id=uav.id,
+        corridor_id=corridor.id if corridor else targets[0].corridor_id,
+        priority="CRITICAL",
+        inspection_altitude_m=48.0,
+        max_velocity_ms=12.0,
+        battery_reserve_pct=20.0,
+        obstacle_clearance_m=8.0,
+    )
+    db.add(mission)
+    db.flush()
+    for idx, asset in enumerate(targets):
+        db.add(
+            MissionWaypoint(
+                mission_id=mission.id,
+                sequence_index=idx,
+                lat=asset.lat,
+                lon=asset.lon,
+                altitude_m=48.0,
+                action_type="INSPECT_PRIORITY_ASSET",
+                target_asset_id=asset.id,
+            )
+        )
+    db.commit()
+    db.refresh(mission)
+    safety_service.validate_mission_preflight(db, mission)
+    db.refresh(mission)
+    return mission

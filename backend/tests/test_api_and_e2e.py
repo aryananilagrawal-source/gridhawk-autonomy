@@ -39,6 +39,7 @@ def test_dashboard_and_seed_data(client: TestClient):
 
 def test_mission_validation_rejects_invalid_and_approves_valid(client: TestClient):
     headers = _auth_header(client)
+    client.post("/api/v1/simulation/reset", headers=headers)
     fleet = client.get("/api/v1/fleet", headers=headers).json()
     corridors = client.get("/api/v1/corridors", headers=headers).json()
     avail_uav = next(u for u in fleet if u["status"] == "AVAILABLE")
@@ -238,3 +239,13 @@ def test_end_to_end_simulation_and_reporting(client: TestClient):
         assert updated_asset.health_score < 100.0
     finally:
         db.close()
+
+    # Automated inspection scheduling + audit logs check
+    auto_m = client.post("/api/v1/missions/auto-schedule", headers=headers)
+    assert auto_m.status_code == 201
+    assert auto_m.json()["validation_status"] == "APPROVED"
+    assert len(auto_m.json()["waypoints"]) >= 2
+
+    audits = client.get("/api/v1/safety/audit-logs", headers=headers)
+    assert audits.status_code == 200
+    assert len(audits.json()) >= 1

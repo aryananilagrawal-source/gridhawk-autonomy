@@ -294,6 +294,21 @@ class MockSimulationAdapter(BaseSimulationAdapter):
     async def reset(self) -> dict[str, Any]:
         if self._task and not self._task.done():
             self._task.cancel()
+        db = SessionLocal()
+        try:
+            if self.uav_id:
+                u = db.query(UAV).filter(UAV.id == self.uav_id).first()
+                if u:
+                    u.status = "AVAILABLE"
+                    u.flight_mode = "STANDBY"
+                    u.battery_pct = 98.0
+            else:
+                for u in db.query(UAV).filter(UAV.status == "ON_MISSION").all():
+                    u.status = "AVAILABLE"
+                    u.flight_mode = "STANDBY"
+            db.commit()
+        finally:
+            db.close()
         self.status = "IDLE"
         self.current_stage = 0
         self.elapsed_s = 0.0

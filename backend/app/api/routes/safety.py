@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import get_current_user, require_roles
-from app.models.entities import SafetyEvent, SafetyRule
+from app.models.entities import AuditLog, SafetyEvent, SafetyRule
 from app.schemas.common import SafetyRuleUpdate, SafetyValidateIn, SafetyValidationResult
 from app.services.safety_service import safety_service
 
@@ -43,3 +43,12 @@ def validate_action(
     _user=Depends(get_current_user),
 ):
     return safety_service.validate_action(db, payload)
+
+
+@router.get("/audit-logs")
+def list_audit_logs(
+    limit: int = 50,
+    db: Session = Depends(get_db),
+    _user=Depends(require_roles("ADMIN", "OPERATOR")),
+):
+    return db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit).all()
