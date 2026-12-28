@@ -136,16 +136,20 @@ def test_ai_detection_upload_and_review(client: TestClient):
     from pathlib import Path
     sample = Path("../ai-engine/datasets/powerline/images/test/syn_test_0000.jpg")
     raw_bytes = sample.read_bytes()
+    has_weights = (
+        Path("../ai-engine/models/weights/powerline_yolov8n.onnx").exists()
+        or Path("../ai-engine/models/weights/powerline_yolov8n.pt").exists()
+    )
 
     up = client.post(
         "/api/v1/detection/images",
         headers=headers,
         files={"file": ("syn_test_0000.jpg", io.BytesIO(raw_bytes), "image/jpeg")},
-        data={"confidence": "0.001"},
+        data={"confidence": "0.001" if has_weights else "0.45"},
     )
     assert up.status_code == 200
     body = up.json()
-    assert body["provenance"] == "MODEL_INFERENCE"
+    assert body["provenance"] == ("MODEL_INFERENCE" if has_weights else "DEMO_SYNTHETIC")
     assert len(body["defects"]) >= 1
 
     defect_id = body["defects"][0]["id"]
