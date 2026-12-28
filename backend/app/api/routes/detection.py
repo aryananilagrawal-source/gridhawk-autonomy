@@ -8,10 +8,11 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import get_current_user, require_roles
 from app.core.storage import storage
-from app.models.entities import AIModel, Defect, DetectionImage, ModelVersion
+from app.models.entities import AIModel, AuditLog, Defect, DetectionImage, ModelVersion, User
 from pydantic import BaseModel
 from app.schemas.common import DefectOut, DefectReviewIn
 from app.services.ai_agent_service import ai_agent_service
+from app.services.asset_service import asset_service
 from app.services.detection_service import INSPECTION_CLASSES, detection_service
 
 router = APIRouter(prefix="/detection", tags=["AI Defect Detection"])
@@ -135,7 +136,7 @@ def review_defect(
     defect_id: str,
     payload: DefectReviewIn,
     db: Session = Depends(get_db),
-    _user=Depends(require_roles("ADMIN", "OPERATOR", "ANALYST")),
+    current_user: User = Depends(require_roles("ADMIN", "OPERATOR", "ANALYST")),
 ):
     d = db.query(Defect).filter(Defect.id == defect_id).first()
     if not d:
@@ -147,7 +148,18 @@ def review_defect(
         d.operator_remarks = payload.operator_remarks
     if payload.review_status == "RESOLVED":
         d.resolved_at = datetime.now(timezone.utc)
+    db.add(
+        AuditLog(
+            user_id=current_user.id,
+            action="DEFECT_REVIEWED",
+            resource_type="DEFECT",
+            resource_id=d.id,
+            details_json={"review_status": d.review_status, "severity": d.severity},
+        )
+    )
     db.commit()
+    if d.asset_id:
+        asset_service.recalculate_health(db, d.asset_id)
     db.refresh(d)
     return d
 

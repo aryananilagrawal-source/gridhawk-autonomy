@@ -1,7 +1,7 @@
 import math
 from sqlalchemy.orm import Session
 
-from app.models.entities import Asset
+from app.models.entities import Asset, Defect
 
 
 def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -26,6 +26,35 @@ class AssetService:
                 best_dist = d
                 best = a
         return best
+
+    def recalculate_health(self, db: Session, asset_id: str) -> Asset | None:
+        """Transparent rule-based asset health scoring from active defects."""
+        asset = db.query(Asset).filter(Asset.id == asset_id).first()
+        if not asset:
+            return None
+        active = (
+            db.query(Defect)
+            .filter(Defect.asset_id == asset_id, Defect.review_status.notin_(["REJECTED", "RESOLVED"]))
+            .all()
+        )
+        penalties = {"CRITICAL": 45.0, "MAJOR": 22.0, "MINOR": 10.0}
+        score = max(0.0, 100.0 - sum(penalties.get(d.severity, 10.0) for d in active))
+        asset.health_score = round(score, 1)
+        if any(d.severity == "CRITICAL" for d in active):
+            asset.health_status = "CRITICAL"
+            asset.maintenance_priority = "CRITICAL"
+        elif any(d.severity == "MAJOR" for d in active):
+            asset.health_status = "MAJOR_DEFECT"
+            asset.maintenance_priority = "HIGH"
+        elif active:
+            asset.health_status = "MINOR_DEFECT"
+            asset.maintenance_priority = "MEDIUM"
+        else:
+            asset.health_status = "HEALTHY"
+            asset.maintenance_priority = "LOW"
+        db.commit()
+        db.refresh(asset)
+        return asset
 
 
 asset_service = AssetService()

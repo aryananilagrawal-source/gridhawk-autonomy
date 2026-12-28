@@ -232,5 +232,9 @@ def test_end_to_end_simulation_and_reporting(client: TestClient):
         nearest = asset_service.find_nearest_asset(db, 37.4219, -122.0840)
         assert nearest is not None
         assert nearest.asset_code == "TWR-ALPHA-01"
+        updated_asset = asset_service.recalculate_health(db, nearest.id)
+        assert updated_asset is not None
+        assert updated_asset.health_status == "CRITICAL"
+        assert updated_asset.health_score < 100.0
     finally:
         db.close()
