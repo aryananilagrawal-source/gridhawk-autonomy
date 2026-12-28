@@ -1,0 +1,161 @@
+import io
+import cv2
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def _auth_header(client: TestClient, email: str = "operator@aerogrid.io", password: str = "AeroGrid2026!"):
+    res = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert res.status_code == 200
+    return {"Authorization": f"Bearer {res.json()['access_token']}"}
+
+
+def test_health_and_auth_required(client: TestClient):
+    assert client.get("/health").status_code == 200
+    assert client.get("/api/v1/dashboard/overview").status_code == 401
+
+
+def test_dashboard_and_seed_data(client: TestClient):
+    headers = _auth_header(client)
+    ov = client.get("/api/v1/dashboard/overview", headers=headers)
+    assert ov.status_code == 200
+    data = ov.json()
+    assert data["fleet"]["total"] >= 4
+    assert data["assets"]["total"] >= 12
+    assert data["defects"]["total"] >= 5
+
+
+def test_mission_validation_rejects_invalid_and_approves_valid(client: TestClient):
+    headers = _auth_header(client)
+    fleet = client.get("/api/v1/fleet", headers=headers).json()
+    corridors = client.get("/api/v1/corridors", headers=headers).json()
+    avail_uav = next(u for u in fleet if u["status"] == "AVAILABLE")
+
+    # Invalid mission (only 1 waypoint, altitude > 120m)
+    bad = client.post(
+        "/api/v1/missions",
+        headers=headers,
+        json={
+            "name": "Invalid High Alt Mission",
+            "uav_id": avail_uav["id"],
+            "corridor_id": corridors[0]["id"],
+            "inspection_altitude_m": 145.0,
+            "waypoints": [{"sequence_index": 0, "lat": 37.42, "lon": -122.08, "altitude_m": 145.0}],
+        },
+    )
+    assert bad.status_code == 201
+    bad_val = client.post(f"/api/v1/missions/{bad.json()['id']}/validate", headers=headers)
+    assert bad_val.status_code == 200
+    assert bad_val.json()["valid"] is False
+    assert len(bad_val.json()["errors"]) >= 2
+
+    # Valid mission
+    good = client.post(
+        "/api/v1/missions",
+        headers=headers,
+        json={
+            "name": "Valid 10km E2E Mission",
+            "uav_id": avail_uav["id"],
+            "corridor_id": corridors[0]["id"],
+            "inspection_altitude_m": 50.0,
+            "obstacle_clearance_m": 10.0,
+            "waypoints": [
+                {"sequence_index": 0, "lat": 37.4219, "lon": -122.0840, "altitude_m": 50.0},
+                {"sequence_index": 1, "lat": 37.5019, "lon": -122.0340, "altitude_m": 50.0},
+            ],
+        },
+    )
+    assert good.status_code == 201
+    good_val = client.post(f"/api/v1/missions/{good.json()['id']}/validate", headers=headers)
+    assert good_val.json()["valid"] is True
+
+
+def test_safety_engine_and_navigation(client: TestClient):
+    headers = _auth_header(client)
+    # Critical battery triggers EMERGENCY_ACTION
+    s_res = client.post(
+        "/api/v1/safety/validate",
+        headers=headers,
+        json={"proposed_altitude_m": 50.0, "battery_pct": 10.0, "obstacle_distance_m": 20.0},
+    )
+    assert s_res.status_code == 200
+    assert s_res.json()["validation_result"] == "EMERGENCY_ACTION"
+
+    # A* planning + safety gate
+    nav_res = client.post(
+        "/api/v1/autonomy/plan",
+        headers=headers,
+        json={
+            "planner": "ASTAR",
+            "start": [37.4219, -122.0840],
+            "goal": [37.5019, -122.0340],
+            "obstacles": [{"lat": 37.46, "lon": -122.06, "radius_m": 12.0}],
+        },
+    )
+    assert nav_res.status_code == 200
+    assert len(nav_res.json()["path"]) >= 3
+    assert nav_res.json()["safety"]["validation_result"] == "APPROVED"
+
+
+def test_ai_detection_upload_and_review(client: TestClient):
+    headers = _auth_header(client)
+    img = np.zeros((240, 320, 3), dtype=np.uint8)
+    cv2.rectangle(img, (60, 60), (180, 160), (200, 120, 80), -1)
+    _, buf = cv2.imencode(".jpg", img)
+
+    up = client.post(
+        "/api/v1/detection/images",
+        headers=headers,
+        files={"file": ("test_insulator.jpg", io.BytesIO(buf.tobytes()), "image/jpeg")},
+        data={"confidence": "0.45"},
+    )
+    assert up.status_code == 200
+    body = up.json()
+    assert body["provenance"] in ("MODEL_INFERENCE", "DEMO_SYNTHETIC")
+    assert len(body["defects"]) >= 1
+
+    defect_id = body["defects"][0]["id"]
+    rev = client.put(
+        f"/api/v1/detection/{defect_id}/review",
+        headers=headers,
+        json={"review_status": "CONFIRMED", "operator_remarks": "Verified in test"},
+    )
+    assert rev.status_code == 200
+    assert rev.json()["review_status"] == "CONFIRMED"
+
+
+def test_end_to_end_simulation_and_reporting(client: TestClient):
+    headers = _auth_header(client)
+    missions = client.get("/api/v1/missions", headers=headers).json()
+    demo_mission = next(m for m in missions if "Alpha" in m["name"])
+
+    # Start simulation, inject obstacle & defect, pause, reset
+    sim_start = client.post("/api/v1/simulation/start", headers=headers, json={"mission_id": demo_mission["id"]})
+    assert sim_start.status_code == 200
+    assert sim_start.json()["status"] == "RUNNING"
+
+    obs_evt = client.post("/api/v1/simulation/events", headers=headers, json={"event_type": "OBSTACLE"})
+    assert obs_evt.status_code == 200
+    assert len(obs_evt.json()["obstacles"]) >= 1
+
+    def_evt = client.post("/api/v1/simulation/events", headers=headers, json={"event_type": "DEFECT"})
+    assert def_evt.status_code == 200
+
+    client.post("/api/v1/simulation/reset", headers=headers)
+
+    # Generate PDF & CSV reports and download
+    for fmt in ("PDF", "CSV"):
+        rep = client.post("/api/v1/reports/generate", headers=headers, json={"mission_id": demo_mission["id"], "format": fmt})
+        assert rep.status_code == 201
+        dl = client.get(f"/api/v1/reports/{rep.json()['id']}/download")
+        assert dl.status_code == 200
+        assert len(dl.content) > 50
