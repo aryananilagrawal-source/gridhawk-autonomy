@@ -1,8 +1,33 @@
 from datetime import datetime, timezone
+import math
 from sqlalchemy.orm import Session
 
 from app.models.entities import Mission, SafetyEvent, SafetyRule, UAV
 from app.schemas.common import SafetyValidateIn, SafetyValidationResult
+
+
+def _point_in_polygon(lat: float, lon: float, polygon: list[list[float]]) -> bool:
+    """Ray-casting point-in-polygon check for [lat, lon] rings."""
+    if len(polygon) < 3:
+        return False
+    inside = False
+    j = len(polygon) - 1
+    for i in range(len(polygon)):
+        xi, yi = polygon[i][0], polygon[i][1]
+        xj, yj = polygon[j][0], polygon[j][1]
+        if ((yi > lon) != (yj > lon)) and (lat < (xj - xi) * (lon - yi) / ((yj - yi) or 1e-12) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371000.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
 class SafetyService:
@@ -136,6 +161,35 @@ class SafetyService:
 
         if mission.rth_lat == 0.0 and mission.rth_lon == 0.0:
             errors.append("Valid Return-to-Home (RTH) coordinates are required.")
+
+        # Polygon No-Fly Zone (NFZ) & Geofence check
+        boundary = mission.boundary_json or {}
+        nfzs = boundary.get("no_fly_zones", [])
+        geofence = boundary.get("geofence_polygon", [])
+        for wp in mission.waypoints:
+            for idx, nfz in enumerate(nfzs):
+                if _point_in_polygon(wp.lat, wp.lon, nfz):
+                    errors.append(f"Waypoint #{wp.sequence_index + 1} intrudes into No-Fly Zone #{idx + 1}.")
+            if geofence and not _point_in_polygon(wp.lat, wp.lon, geofence):
+                errors.append(f"Waypoint #{wp.sequence_index + 1} exits authorized geofence polygon.")
+
+        # Route distance vs UAV endurance energy-margin check
+        if uav and len(mission.waypoints) >= 2:
+            total_m = sum(
+                _haversine_m(
+                    mission.waypoints[i].lat,
+                    mission.waypoints[i].lon,
+                    mission.waypoints[i + 1].lat,
+                    mission.waypoints[i + 1].lon,
+                )
+                for i in range(len(mission.waypoints) - 1)
+            )
+            est_flight_min = (total_m / max(1.0, mission.max_velocity_ms)) / 60.0
+            usable_min = uav.max_flight_duration_min * ((uav.battery_pct - mission.battery_reserve_pct) / 100.0)
+            if est_flight_min > usable_min:
+                errors.append(
+                    f"Estimated route duration ({est_flight_min:.1f} min) exceeds usable UAV endurance ({usable_min:.1f} min)."
+                )
 
         is_valid = len(errors) == 0
         mission.validation_status = "APPROVED" if is_valid else "REJECTED"

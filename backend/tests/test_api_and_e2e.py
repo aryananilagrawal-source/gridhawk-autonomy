@@ -78,6 +78,31 @@ def test_mission_validation_rejects_invalid_and_approves_valid(client: TestClien
     good_val = client.post(f"/api/v1/missions/{good.json()['id']}/validate", headers=headers)
     assert good_val.json()["valid"] is True
 
+    # NFZ polygon violation must be rejected
+    nfz_mission = client.post(
+        "/api/v1/missions",
+        headers=headers,
+        json={
+            "name": "NFZ Violation Mission",
+            "uav_id": avail_uav["id"],
+            "corridor_id": corridors[0]["id"],
+            "inspection_altitude_m": 50.0,
+            "boundary_json": {
+                "no_fly_zones": [
+                    [[37.45, -122.07], [37.47, -122.07], [37.47, -122.05], [37.45, -122.05]]
+                ]
+            },
+            "waypoints": [
+                {"sequence_index": 0, "lat": 37.4219, "lon": -122.0840, "altitude_m": 50.0},
+                {"sequence_index": 1, "lat": 37.4600, "lon": -122.0600, "altitude_m": 50.0},
+            ],
+        },
+    )
+    assert nfz_mission.status_code == 201
+    nfz_val = client.post(f"/api/v1/missions/{nfz_mission.json()['id']}/validate", headers=headers)
+    assert nfz_val.json()["valid"] is False
+    assert any("No-Fly Zone" in e for e in nfz_val.json()["errors"])
+
 
 def test_safety_engine_and_navigation(client: TestClient):
     headers = _auth_header(client)
